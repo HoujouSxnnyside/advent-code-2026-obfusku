@@ -170,9 +170,9 @@ inf ≔ 1000000000
 
 // BOTTLENECK: part 2 of region 5, 12.3 s of 19.8 s: 155,155 states popped (~79 us each).
 // No single hot spot: one broadcast is 3 us and one offer 3 us, both done 4 times per state.
-λastar(s: Search, heur: Array ▷ ⟁ → ⟁, expand: Array ▷ ⟁ → Array ▷ (Array ▷ ⟁), done: Array ▷ ⟁ → ○): ⟁ → ⟡ ⌸(s.queue) {
-  ⊘ → ☄ Failure("search", "no solution") ⟢
-  ⁝(pri, _) → ⟡ ⌕(s.queue, pri) {
+λastar(s: Search, heur: Array ▷ ⟁ → ⟁, expand: Array ▷ ⟁ → Array ▷ (Array ▷ ⟁), done: Array ▷ ⟁ → ○): ⟁ → ⟡ ⍇(s.queue) {
+  ⦰ → ☄ Failure("search", "no solution") ⟢
+  ⧫(pri) → ⟡ ⌕(s.queue, pri) {
     ⦰ → ☄ Failure("search", "bucket") ⟢
     ⧫(bucket) → ⟡ bucket {
       ⊘ → astar(s.{ queue: ⊖(s.queue, pri) }, heur, expand, done) ⟢
