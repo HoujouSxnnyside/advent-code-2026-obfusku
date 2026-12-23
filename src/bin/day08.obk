@@ -1,0 +1,62 @@
+// Day 08 — the 10^14 password. Port of src/bin/day08.rs.
+//   obfusku run src/bin/day08.obk < inputs/day08.txt
+//
+// Benchmark (total: Obfusku 4 ms, Rust release 2 ms). Obfusku phases:
+//   part 1  0.1 ms
+//   part 2  0.3 ms
+λnewton(n: ⟁, x: ⟁): ⟁ → (
+  next ≔ (x ✚ n ÷ x) ÷ 2
+  ⟡ (next ≥ x) {
+    ◉ → x ⟢
+    ◎ → newton(n, next)
+  }
+)
+
+λisqrt(n: ⟁): ⟁ → ⟡ (n < 2) {
+  ◉ → n ⟢
+  ◎ → newton(n, n)
+}
+
+λup(n: ⟁, d: ⟁): ⟁ → ⟡ (n ✱ (n ✚ 1) < 2 ✱ d) {
+  ◉ → up(n ✚ 1, d) ⟢
+  ◎ → n
+}
+
+λdown(n: ⟁, d: ⟁): ⟁ → ⟡ (n > 0 ∧ (n ☠︎ 1) ✱ n ≥ 2 ✱ d) {
+  ◉ → down(n ☠︎ 1, d) ⟢
+  ◎ → n
+}
+
+λorigin(len: ⟁, pos: ⟁): ⟁ → ⟡ (pos ≤ len) {
+  ◉ → pos ⟢
+  ◎ → (
+    d ≔ pos ☠︎ len
+    n ≔ down(up(isqrt(2 ✱ d), d), d)
+    origin(len, 2 ✱ n ☠︎ (pos ☠︎ len ☠︎ (n ☠︎ 1) ✱ n ÷ 2))
+  )
+}
+
+λpassword(seed: ⌘, start: ⟁, length: ⟁): ⌘ → ⊞(λ(acc: ⌘, i: ⟁) → acc ✚ ⊏(origin(⍴(seed), start ✚ i) ☠︎ 1, 1, seed), "", ⍳(length))
+
+λnum(s: ⌘): ⟁ → ⟡ ↦(s) {
+  ✓(n) → n ⟢
+  ✗(e) → ☄ Failure("parse", e)
+}
+
+// words: Seed: s Password start: n Password length: k
+λsolve(text: ⌘, extra: ⟁): ⌘ → (
+  w ≔ ⇋(⌿(λ(x) → ⍴(x) > 0, ⫽(" ", ⤳("\n", " ", text))))
+  password(w[1], num(w[4]) ✚ extra, num(w[7]))
+)
+
+λcheck(ok: ○): ∅ → ⟡ ok {
+  ◉ → ∅ ⟢
+  ◎ → ☄ Failure("assertion", "day08")
+}
+
+example ≔ "Seed: abcde\nPassword start: 60\nPassword length: 8\n"
+t1 ≔ check(solve(example, 0) ≡ "dceacbed" ∧ solve(example, 100000000000000) ≡ "edebcaac")
+input ≔ ⌁↓⎙(∅)
+o1 ≔ ⌁↑("Part 1: " ✚ solve(input, 0))
+o2 ≔ ⌁↑("Part 2: " ✚ solve(input, 100000000000000))
+❧

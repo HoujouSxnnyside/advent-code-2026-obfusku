@@ -1,0 +1,117 @@
+// Day 05 — the microwave. Port of src/bin/day05.rs.
+//   obfusku run src/bin/day05.obk < inputs/day05.txt
+//
+// Benchmark (total: Obfusku 473 ms, Rust release 3 ms). Obfusku phases:
+//   parse buttons                         <0.1 ms
+//   part 1 (3 presses)                    0.3 ms
+//   part 2 (closure to 9999)  <- slowest  286 ms
+// LIMIT: Int is 64-bit. Missing: u128. An overflow raises IntegerOverflow, it does not wrap.
+Button ≔ { Append(⟁, ⟁) ⟢ Mul(⟁) ⟢ Div(⟁) ⟢ Replace(⌘, ⌘) ⟢ Oct ⟢ Bksp }
+Frontier ≔ (Set ▷ ⟁, Array ▷ ⟁)
+
+λnum(s: ⌘): ⟁ → ⟡ ↦(s) {
+  ✓(n) → n ⟢
+  ✗(e) → ☄ Failure("button", e)
+}
+
+λpow10(n: ⟁): ⟁ → ⟡ (n ≡ 0) {
+  ◉ → 1 ⟢
+  ◎ → 10 ✱ pow10(n ☠︎ 1)
+}
+
+λbutton(tok: ⌘): Button → (
+  s ≔ ⊏(1, ⍴(tok) ☠︎ 2, tok)
+  rest ≔ ⊏(1, ⊤(0, ⍴(s) ☠︎ 1), s)
+  ⟡ s {
+    "oct" → Oct ⟢
+    "bksp" → Bksp ⟢
+    _ → ⟡ ⊢("*", s) {
+      ◉ → Mul(num(rest)) ⟢
+      ◎ → ⟡ ⊢("/", s) {
+        ◉ → Div(num(rest)) ⟢
+        ◎ → ⟡ ∋("->", s) {
+          ◉ → (
+            parts ≔ ⇋(⫽("->", s))
+            Replace(parts[0], parts[1])
+          ) ⟢
+          ◎ → Append(pow10(⍴(s)), num(s))
+        }
+      }
+    }
+  }
+)
+
+λoct(v: ⟁): ⟁ → ⟡ (v ≡ 0) {
+  ◉ → 0 ⟢
+  ◎ → oct(v ÷ 8) ✱ 10 ✚ v ⌗ 8
+}
+
+λapply(v: ⟁, b: Button): ⟁ → ⟡ b {
+  Append(p, a) → v ✱ p ✚ a ⟢
+  Mul(f) → v ✱ f ⟢
+  Div(d) → v ÷ d ⟢
+  Replace(from, to) → num(⤳(from, to, ⍕(v))) ⟢
+  Oct → oct(v) ⟢
+  Bksp → v ÷ 10
+}
+
+λvisit(f: Frontier, v: ⟁): Frontier → ⟡ f {
+  Frontier(seen, next) → ⟡ ∈(seen, v) {
+    ◉ → f ⟢
+    ◎ → Frontier(⊌(seen, v), ⊕(next, v))
+  }
+}
+
+λtotal(s: Set ▷ ⟁): ⟁ → ⌽(λ(a: ⟁, v) → a ✚ v, 0, ⌻(s))
+
+λpresses(bs: Array ▷ Button, seen: Set ▷ ⟁, front: Array ▷ ⟁, n: ⟁): ⟁ → ⟡ (n ≡ 0) {
+  ◉ → total(seen) ⟢
+  ◎ → (
+    step ≔ ⊞(λ(f, v) → ⊞(λ(g, b) → visit(g, apply(v, b)), f, bs), Frontier(seen, []), front)
+    ⟡ step {
+      Frontier(s, nx) → presses(bs, s, nx, n ☠︎ 1)
+    }
+  )
+}
+
+// DFS with an Array as stack; pop = slice off the last element
+// BOTTLENECK: part 2, 286 ms. Persistent Set + Array stack; every state goes through 9 buttons.
+λclosure(bs: Array ▷ Button, seen: Set ▷ ⟁, stack: Array ▷ ⟁): ⟁ → (
+  n ≔ #(stack)
+  ⟡ (n ≡ 0) {
+    ◉ → total(seen) ⟢
+    ◎ → (
+      v ≔ stack[n ☠︎ 1]
+      step ≔ ⊞(λ(f, b) → (
+        x ≔ apply(v, b)
+        ⟡ (x ≤ 9999) {
+          ◉ → visit(f, x) ⟢
+          ◎ → f
+        }
+      ), Frontier(seen, ⌷(0, n ☠︎ 1, stack)), bs)
+      ⟡ step {
+        Frontier(s, st) → closure(bs, s, st)
+      }
+    )
+  }
+)
+
+λbuttons(text: ⌘): Array ▷ Button → (
+  words ≔ ⌿(λ(w) → ⍴(w) > 0, ⫽(" ", ⌫(⤳("\n", " ", text))))
+  ⇋(⟐(button, words))
+)
+
+λpart1(text: ⌘): ⟁ → presses(buttons(text), ⊌(⍭, 0), [0], 3)
+λpart2(text: ⌘): ⟁ → closure(buttons(text), ⊌(⍭, 0), [0])
+
+λcheck(ok: ○): ∅ → ⟡ ok {
+  ◉ → ∅ ⟢
+  ◎ → ☄ Failure("assertion", "day05")
+}
+
+example ≔ "[9] [*9] [/2] [1->9] [oct] [bksp]"
+t1 ≔ check(part1(example) ≡ 4268 ∧ part2(example) ≡ 35332647)
+input ≔ ⌁↓⎙(∅)
+o1 ≔ ⌁↑("Part 1: " ✚ ⍕(part1(input)))
+o2 ≔ ⌁↑("Part 2: " ✚ ⍕(part2(input)))
+❧

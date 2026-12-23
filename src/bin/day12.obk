@@ -1,0 +1,142 @@
+// Day 12 — recursive workshop (part 1 only, as in the original). Port of src/bin/day12.rs.
+//   obfusku run src/bin/day12.obk < inputs/day12.txt
+//
+// Benchmark (total: Obfusku 3.8 s, Rust release 16 ms). Obfusku phases:
+//   parse + door BFS                           60 ms
+//   9 expansion levels (Dijkstra)  <- slowest  3.8 s
+// LIMIT: no priority queue. Missing: a heap in the standard library.
+// Written here as a persistent pairing heap of (distance, node).
+Heap ≔ { Empty ⟢ Heap(⟁, ⟁, List ▷ Heap) }
+Room ≔ { grid: Array ▷ ⟁ ⟢ doors: Array ▷ (Array ▷ ⟁) }
+Raw ≔ (⌘, Array ▷ ⌘, Array ▷ ⌘)
+Run ≔ (Array ▷ ⟁, Heap)
+Bfs ≔ (Array ▷ ⟁, Array ▷ ⟁)
+
+inf ≔ 4000000000000000000
+
+λmeld(a: Heap, b: Heap): Heap → ⟡ a {
+  Empty → b ⟢
+  Heap(da, ua, ca) → ⟡ b {
+    Empty → a ⟢
+    Heap(db, ub, cb) → ⟡ da ≤ db { ◉ → Heap(da, ua, ⁝(b, ca)) ⟢ ◎ → Heap(db, ub, ⁝(a, cb)) }
+  }
+}
+
+λpairs(hs: List ▷ Heap): Heap → ⟡ hs {
+  ⊘ → Empty ⟢
+  ⁝(a, rest) → ⟡ rest { ⊘ → a ⟢ ⁝(b, more) → meld(meld(a, b), pairs(more)) }
+}
+
+λbfs(maze: Array ▷ ○, m: ⟁, dist: Array ▷ ⟁, queue: Array ▷ ⟁, at: ⟁): Array ▷ ⟁ →
+  ⟡ at ≡ #(queue) {
+    ◉ → dist ⟢
+    ◎ → u ≔ queue[at]
+        r ≔ u ÷ m
+        c ≔ u ⌗ m
+        next ≔ [⟡ r > 0 { ◉ → u ☠︎ m ⟢ ◎ → −1 }, ⟡ r ✚ 1 < m { ◉ → u ✚ m ⟢ ◎ → −1 },
+                ⟡ c > 0 { ◉ → u ☠︎ 1 ⟢ ◎ → −1 }, ⟡ c ✚ 1 < m { ◉ → u ✚ 1 ⟢ ◎ → −1 }]
+        ⟡ ⊞(λ(s: Bfs, v: ⟁) → ⟡ s { Bfs(d, q) →
+              free ≔ ⟡ v < 0 { ◉ → ◎ ⟢ ◎ → maze[v] ∧ d[v] ≡ inf }
+              ⟡ free { ◉ → Bfs(⊙(d, v, d[u] ✚ 1), ⊕(q, v)) ⟢ ◎ → s } },
+            Bfs(dist, queue), next) { Bfs(d, q) → bfs(maze, m, d, q, at ✚ 1) }
+  }
+
+λfirst(n: ⟁, ok: ⟁ → ○, i: ⟁): ⟁ → ⟡ ok(i) { ◉ → i ⟢ ◎ → first(n, ok, i ✚ 1) }
+
+// shortest distance between the four doorways (N, E, S, W) of the mundane room
+λdoorDist(lines: Array ▷ ⌘): Array ▷ (Array ▷ ⟁) →
+  m ≔ #(lines)
+  maze ≔ ⊞(λ(a: Array ▷ ○, l: ⌘) → ⍪(a, ⊡(λ(ch) → ch ≡ ".", ⇋(⍂(l)))), [], lines)
+  doors ≔ [first(m, λ(c: ⟁) → maze[c], 0),
+           first(m, λ(r: ⟁) → maze[r ✱ m ✚ m ☠︎ 1], 0) ✱ m ✚ m ☠︎ 1,
+           (m ☠︎ 1) ✱ m ✚ first(m, λ(c: ⟁) → maze[(m ☠︎ 1) ✱ m ✚ c], 0),
+           first(m, λ(r: ⟁) → maze[r ✱ m], 0) ✱ m]
+  ⊡(λ(s: ⟁) →
+      d ≔ bfs(maze, m, ⊙(⊠(m ✱ m, inf), s, 0), [s], 0)
+      ⊡(λ(t: ⟁) → d[t], doors),
+    doors)
+
+// cell on the given side of a k×k grid, at position pos
+λedge(k: ⟁, side: ⟁, pos: ⟁): ⟁ → ⟡ side {
+  0 → pos ⟢
+  1 → pos ✱ k ✚ k ☠︎ 1 ⟢
+  2 → (k ☠︎ 1) ✱ k ✚ pos ⟢
+  _ → pos ✱ k
+}
+
+λrelax(s: Run, v: ⟁, d: ⟁): Run → ⟡ s { Run(dist, heap) →
+  ⟡ d < dist[v] { ◉ → Run(⊙(dist, v, d), meld(heap, Heap(d, v, ⊘))) ⟢ ◎ → s }
+}
+
+// BOTTLENECK: hot loop of the day (36 rooms × 4 sides × 9 levels runs, about
+// 1444 nodes each). Every ⊙ and every heap node allocates; nothing mutates in place.
+λdijkstra(k: ⟁, grid: Array ▷ ⟁, lb: Array ▷ (Array ▷ (Array ▷ ⟁)), s: Run): Array ▷ ⟁ → ⟡ s {
+  Run(dist, heap) → ⟡ heap {
+    Empty → dist ⟢
+    Heap(d, u, kids) →
+      rest ≔ Run(dist, pairs(kids))
+      ⟡ d > dist[u] {
+        ◉ → dijkstra(k, grid, lb, rest) ⟢
+        ◎ → side ≔ u ⌗ 4
+            cell ≔ u ÷ 4
+            r ≔ cell ÷ k
+            c ≔ cell ⌗ k
+            steps ≔ lb[grid[cell]][side]
+            inside ≔ ⊞(λ(a: Run, ns: ⟁) →
+                         ⟡ steps[ns] < inf { ◉ → relax(a, cell ✱ 4 ✚ ns, d ✚ steps[ns]) ⟢ ◎ → a },
+                       rest, ⍳(4))
+            to ≔ ⟡ side {
+                   0 → ⟡ r > 0 { ◉ → (cell ☠︎ k) ✱ 4 ✚ 2 ⟢ ◎ → −1 } ⟢
+                   1 → ⟡ c ✚ 1 < k { ◉ → (cell ✚ 1) ✱ 4 ✚ 3 ⟢ ◎ → −1 } ⟢
+                   2 → ⟡ r ✚ 1 < k { ◉ → (cell ✚ k) ✱ 4 ⟢ ◎ → −1 } ⟢
+                   _ → ⟡ c > 0 { ◉ → (cell ☠︎ 1) ✱ 4 ✚ 1 ⟢ ◎ → −1 }
+                 }
+            dijkstra(k, grid, lb, ⟡ to < 0 { ◉ → inside ⟢ ◎ → relax(inside, to, d ✚ 1) })
+      }
+  }
+}
+
+λfrom(k: ⟁, grid: Array ▷ ⟁, lb: Array ▷ (Array ▷ (Array ▷ ⟁)), side: ⟁): Array ▷ ⟁ →
+  start ≔ ⊞(λ(a: Run, pos: ⟁) → relax(a, edge(k, side, pos) ✱ 4 ✚ side, 0),
+            Run(⊠(k ✱ k ✱ 4, inf), Empty), ⍳(k))
+  dist ≔ dijkstra(k, grid, lb, start)
+  ⊡(λ(end: ⟁) →
+      ⊞(λ(best: ⟁, pos: ⟁) → ⊥(best, dist[edge(k, end, pos) ✱ 4 ✚ end]), inf, ⍳(k)),
+    ⍳(4))
+
+λlevels(k: ⟁, rooms: Array ▷ Room, lb: Array ▷ (Array ▷ (Array ▷ ⟁)), n: ⟁): Array ▷ (Array ▷ (Array ▷ ⟁)) →
+  ⟡ n ≡ 0 {
+    ◉ → lb ⟢
+    ◎ → levels(k, rooms, ⊡(λ(room: Room) → ⊡(λ(side: ⟁) → from(k, room.grid, lb, side), ⍳(4)), rooms), n ☠︎ 1)
+  }
+
+// header, k lines of room references, m lines of maze
+λsplit(lines: Array ▷ ⌘, i: ⟁, acc: Array ▷ Raw): Array ▷ Raw →
+  ⟡ i ≥ #(lines) {
+    ◉ → acc ⟢
+    ◎ → name ≔ ⊏(6, 1, lines[i])
+        k ≔ ⍴(lines[i ✚ 1])
+        m ≔ ⍴(lines[i ✚ 1 ✚ k])
+        split(lines, i ✚ 1 ✚ k ✚ m,
+              ⊕(acc, Raw(name, ⌷(i ✚ 1, k, lines), ⌷(i ✚ 1 ✚ k, m, lines))))
+  }
+
+λsolve(text: ⌘, expansions: ⟁): ⟁ →
+  raws ≔ split(⇋(⌿(λ(l) → ⍴(l) > 0, ⟐(⌫, ⫽("\n", text)))), 0, [])
+  names ≔ ⊡(λ(x) → ⟡ x { Raw(n, _, _) → n }, raws)
+  index ≔ ⊞(λ(m: Map ▷ ⌘ ▷ ⟁, i: ⟁) → ⊎(m, names[i], i), ⍬, ⍳(#(names)))
+  ref ≔ λ(ch) → ⟡ ⌕(index, ch) { ⧫(i) → i ⟢ ⦰ → ☄ Failure("room", ch) }
+  rooms ≔ ⊡(λ(x) → ⟡ x { Raw(_, rec, mun) →
+              Room { grid: ⊞(λ(a: Array ▷ ⟁, l: ⌘) → ⍪(a, ⊡(ref, ⇋(⍂(l)))), [], rec)
+                     ⟢ doors: doorDist(mun) } }, raws)
+  k ≔ ⟡ raws[0] { Raw(_, rec, _) → #(rec) }
+  lb ≔ levels(k, rooms, ⊡(λ(room: Room) → room.doors, rooms), expansions ✚ 1)
+  lb[ref("T")][3][1]
+
+λcheck(ok: ○): ∅ → ⟡ ok { ◉ → ∅ ⟢ ◎ → ☄ Failure("assertion", "day12") }
+
+// NOT PORTED (not a language limit): solve_direct, the original's test-only brute force for levels 0–2.
+example ≔ "Room \"T\":\n92tt9\n2929t\nTTt2T\nttt29\n99t9t\n##.##\n##..#\n..#..\n#...#\n##.##\nRoom \"t\":\nt9tt9\n9t2tt\nt9t9t\ntt22t\n9tt29\n##.##\n##..#\n..#..\n#..##\n##.##\nRoom \"9\":\n92229\nttt9t\nt2ttt\nt9t29\n9tt9t\n##.##\n###.#\n..#..\n#.###\n##.##\nRoom \"2\":\n92299\n222t2\n222t2\n9t222\n29229\n##.##\n#..##\n..#..\n##..#\n##.##\n"
+t1 ≔ check(solve(example, 0) ≡ 40 ∧ solve(example, 8) ≡ 19472200)
+o1 ≔ ⌁↑("Part 1: " ✚ ⍕(solve(⌁↓⎙(∅), 8)))
+❧

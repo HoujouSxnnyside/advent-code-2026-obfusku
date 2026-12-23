@@ -1,0 +1,436 @@
+// Day 09 — PCB traces. Port of src/bin/day09.rs.
+//   obfusku run src/bin/day09.obk < inputs/day09.txt
+//
+// Benchmark (total: Obfusku 196.2 s, Rust release 201 ms). Obfusku phases:
+//   part 1 (one propagation pass)      9.2 s
+//   part 2 (backtracking)  <- slowest  189 s
+// LIMIT: no tuples. Missing: anonymous pairs, so each one needs a named type.
+State ≔ { cands: Array ▷ ⟁ ⟢ corners: Array ▷ ⟁ ⟢ queued: Array ▷ ○ ⟢ queue: Array ▷ ⟁ ⟢ ok: ○ }
+Board ≔ (⟁, ⟁, Array ▷ ⟁)
+Walk ≔ (Array ▷ ○, ○)
+Dfs ≔ { disc: Array ▷ ⟁ ⟢ low: ⟁ ⟢ timer: ⟁ ⟢ ok: ○ }
+Choice ≔ (⟁, ⟁, ⟁)
+
+pow2 ≔ [1, 2, 4, 8, 16, 32]
+times ≔ [2, 3, 5, 7, 11, 13]
+// direction mask of each shape (U=1 R=2 D=4 L=8)
+exits ≔ [5, 10, 6, 12, 3, 9]
+
+λhas(mask: ⟁, i: ⟁): ○ → ⊓(mask, pow2[i]) ≠ 0
+
+λneighbor(h: ⟁, w: ⟁, i: ⟁, d: ⟁): ⟁ → ⟡ d {
+  0 → ⟡ (i ≥ w) {
+    ◉ → i ☠︎ w ⟢
+    ◎ → −1
+  } ⟢
+  1 → ⟡ (i ⌗ w < w ☠︎ 1) {
+    ◉ → i ✚ 1 ⟢
+    ◎ → −1
+  } ⟢
+  2 → ⟡ (i ✚ w < h ✱ w) {
+    ◉ → i ✚ w ⟢
+    ◎ → −1
+  } ⟢
+  _ → ⟡ (i ⌗ w > 0) {
+    ◉ → i ☠︎ 1 ⟢
+    ◎ → −1
+  }
+}
+
+// does any candidate in the mask have (or lack) exit d?
+λany(mask: ⟁, d: ⟁, want: ○, s: ⟁): ○ → ⟡ (s ≡ 6) {
+  ◉ → ◎ ⟢
+  ◎ → has(mask, s) ∧ has(exits[s], d) ≡ want ∨ any(mask, d, want, s ✚ 1)
+}
+
+λfits(c: Array ▷ ⟁, h: ⟁, w: ⟁, i: ⟁, shape: ⟁, d: ⟁): ○ → ⟡ (d ≡ 4) {
+  ◉ → ◉ ⟢
+  ◎ → (
+    n ≔ neighbor(h, w, i, d)
+    opp ≔ (d ✚ 2) ⌗ 4
+    out ≔ has(exits[shape], d)
+    ok ≔ ⟡ (n < 0 ∨ ⟡ (n < 0) {
+      ◉ → ◉ ⟢
+      ◎ → c[n] ≡ 0
+    }) {
+      ◉ → ¬out ⟢
+      ◎ → any(c[n], opp, out, 0)
+    }
+    ok ∧ fits(c, h, w, i, shape, d ✚ 1)
+  )
+}
+
+λfilter(c: Array ▷ ⟁, h: ⟁, w: ⟁, i: ⟁): ⟁ → ⊞(λ(m: ⟁, s: ⟁) → ⟡ (has(c[i], s) ∧ fits(c, h, w, i, s, 0)) {
+  ◉ → m ✚ pow2[s] ⟢
+  ◎ → m
+}, 0, ⍳(6))
+
+// corner colouring of each shape (tl tr br bl); the complement is also valid
+corner ≔ [[0, 1, 1, 0], [0, 0, 1, 1], [0, 0, 1, 0], [0, 0, 0, 1], [0, 1, 0, 0], [0, 1, 1, 1]]
+
+λpush(st: State, i: ⟁): State → ⟡ st.queued[i] {
+  ◉ → st ⟢
+  ◎ → st.{ queued: ⊙(st.queued, i, ◉) ⟢ queue: ⊕(st.queue, i) }
+}
+
+λaround(h: ⟁, w: ⟁, st: State, r: ⟁, c: ⟁): State → ⟡ (r ≥ 0 ∧ r < h ∧ c ≥ 0 ∧ c < w) {
+  ◉ → push(st, r ✱ w ✚ c) ⟢
+  ◎ → st
+}
+
+λsetCorner(h: ⟁, w: ⟁, st: State, ci: ⟁, val: ⟁): State → ⟡ (st.corners[ci] ≠ 255) {
+  ◉ → st ⟢
+  ◎ → (
+    cr ≔ ci ÷ (w ✚ 1)
+    cc ≔ ci ⌗ (w ✚ 1)
+    s ≔ st.{ corners: ⊙(st.corners, ci, val) }
+    around(h, w, around(h, w, around(h, w, around(h, w, s, cr, cc), cr, cc ☠︎ 1), cr ☠︎ 1, cc), cr ☠︎ 1, cc ☠︎ 1)
+  )
+}
+
+λcornerIds(w: ⟁, i: ⟁): Array ▷ ⟁ → (
+  t ≔ i ÷ w ✱ (w ✚ 1) ✚ i ⌗ w
+  // LIMIT: newlines do not end an expression. A line starting with "[" or "(" continues the previous one.
+  ⊡(λ(o: ⟁) → t ✚ o, [0, 1, w ✚ 2, w ✚ 1])
+)
+
+// "#": all 4 corners lie in the same region
+λwall(h: ⟁, w: ⟁, st: State, i: ⟁): State → ⟡ (#(st.corners) ≡ 0) {
+  ◉ → st ⟢
+  ◎ → (
+    ids ≔ cornerIds(w, i)
+    vals ≔ ⊟(λ(v) → v ≠ 255, ⊡(λ(ci: ⟁) → st.corners[ci], ids))
+    ⟡ (#(vals) ≡ 0) {
+      ◉ → st ⟢
+      ◎ → (
+        val ≔ vals[0]
+        ⟡ (#(⊟(λ(v: ⟁) → v ≠ val, vals)) > 0) {
+          ◉ → st.{ ok: ◎ } ⟢
+          ◎ → ⊞(λ(s: State, ci: ⟁) → setCorner(h, w, s, ci, val), st, ids)
+        }
+      )
+    }
+  )
+}
+
+λagrees(c: Array ▷ ⟁, ids: Array ▷ ⟁, shape: ⟁, flip: ⟁, k: ⟁): ○ → ⟡ (k ≡ 4) {
+  ◉ → ◉ ⟢
+  ◎ → (
+    v ≔ c[ids[k]]
+    // LIMIT: newlines do not end an expression. A line starting with "[" or "(" continues the previous one.
+    same ≔ v ≡ 255 ∨ v ≡ (corner[shape][k] ✚ flip) ⌗ 2
+    same ∧ agrees(c, ids, shape, flip, k ✚ 1)
+  )
+}
+
+// orientations (flip 0/1) of a shape compatible with the fixed corners
+λflips(c: Array ▷ ⟁, ids: Array ▷ ⟁, shape: ⟁): Array ▷ ⟁ → ⊟(λ(f) → agrees(c, ids, shape, f, 0), [0, 1])
+
+// if every live orientation agrees on a corner, fix it
+λforce(h: ⟁, w: ⟁, st: State, ids: Array ▷ ⟁, shapes: Array ▷ ⟁, k: ⟁): State → ⟡ (k ≡ 4) {
+  ◉ → st ⟢
+  ◎ → (
+    vals ≔ ⊞(λ(acc: Array ▷ ⟁, s: ⟁) → ⊞(λ(a: Array ▷ ⟁, f: ⟁) → ⊕(a, (corner[s][k] ✚ f) ⌗ 2), acc, flips(st.corners, ids, s)), [], shapes)
+    same ≔ #(⊟(λ(v) → v ≠ vals[0], vals)) ≡ 0
+    next ≔ ⟡ same {
+      ◉ → setCorner(h, w, st, ids[k], vals[0]) ⟢
+      ◎ → st
+    }
+    force(h, w, next, ids, shapes, k ✚ 1)
+  )
+}
+
+λtile(h: ⟁, w: ⟁, st: State, i: ⟁): State → (
+  arc ≔ filter(st.cands, h, w, i)
+  parity ≔ #(st.corners) > 0
+  ids ≔ cornerIds(w, i)
+  shapes ≔ ⊟(λ(s: ⟁) → has(arc, s) ∧ (¬parity ∨ ⟡ parity {
+    ◉ → #(flips(st.corners, ids, s)) > 0 ⟢
+    ◎ → ◉
+  }), ⍳(6))
+  next ≔ ⊞(λ(m: ⟁, s: ⟁) → m ✚ pow2[s], 0, shapes)
+  ⟡ (next ≡ 0) {
+    ◉ → st.{ ok: ◎ } ⟢
+    ◎ → (
+      woke ≔ ⟡ (next ≡ st.cands[i]) {
+        ◉ → st ⟢
+        ◎ → ⊞(λ(s: State, d: ⟁) → ⟡ (neighbor(h, w, i, d) < 0) {
+          ◉ → s ⟢
+          ◎ → push(s, neighbor(h, w, i, d))
+        }, st.{ cands: ⊙(st.cands, i, next) }, ⍳(4))
+      }
+      ⟡ parity {
+        ◉ → force(h, w, woke, ids, shapes, 0) ⟢
+        ◎ → woke
+      }
+    )
+  }
+)
+
+// BOTTLENECK: part 1, 9.2 s for one pass over ~19k cells (about 230 us per cell update).
+// Missing: in-place array writes; each ⊙/⊕ builds a new persistent array and a new State.
+λpropagate(h: ⟁, w: ⟁, st: State): State → (
+  len ≔ #(st.queue)
+  ⟡ (len ≡ 0 ∨ ¬st.ok) {
+    ◉ → st ⟢
+    ◎ → (
+      i ≔ st.queue[len ☠︎ 1]
+      popped ≔ st.{ queue: ⌷(0, len ☠︎ 1, st.queue) ⟢ queued: ⊙(st.queued, i, ◎) }
+      ⟡ (popped.cands[i] ≡ 0) {
+        ◉ → propagate(h, w, wall(h, w, popped, i)) ⟢
+        ◎ → propagate(h, w, tile(h, w, popped, i))
+      }
+    )
+  }
+)
+
+λrun(h: ⟁, w: ⟁, c: Array ▷ ⟁, corners: Array ▷ ⟁, cells: Array ▷ ⟁): State → (
+  queued ≔ ⊞(λ(q: Array ▷ ○, i: ⟁) → ⊙(q, i, ◉), ⊠(#(c), ◎), cells)
+  propagate(h, w, State { cands: c ⟢ corners: corners ⟢ queued: queued ⟢ queue: cells ⟢ ok: ◉ })
+)
+
+λmask(ch: ⌘): ⟁ → ⟡ ch {
+  "#" → 0 ⟢
+  "." → 63 ⟢
+  "|" → 1 ⟢
+  "-" → 2 ⟢
+  "F" → 4 ⟢
+  "7" → 8 ⟢
+  "L" → 16 ⟢
+  "J" → 32 ⟢
+  _ → ☄ Failure("tile", ch)
+}
+
+λraw(text: ⌘): Board → (
+  lines ≔ ⇋(⌿(λ(l) → ⍴(l) > 0, ⟐(⌫, ⫽("\n", text))))
+  c ≔ ⊞(λ(acc: Array ▷ ⟁, l: ⌘) → ⍪(acc, ⊡(mask, ⇋(⍂(l)))), [], lines)
+  Board(#(lines), ⍴(lines[0]), c)
+)
+
+λparse(text: ⌘): Board → ⟡ raw(text) {
+  Board(h, w, c) → (
+    st ≔ run(h, w, c, [], ⍳(h ✱ w))
+    ⟡ st.ok {
+      ◉ → Board(h, w, st.cands) ⟢
+      ◎ → ☄ Failure("board", "contradiction")
+    }
+  )
+}
+
+λshape(mask: ⟁, s: ⟁): ⟁ → ⟡ (s ≡ 6) {
+  ◉ → −1 ⟢
+  ◎ → ⟡ (mask ≡ pow2[s]) {
+    ◉ → s ⟢
+    ◎ → shape(mask, s ✚ 1)
+  }
+}
+
+λscore(w: ⟁, c: Array ▷ ⟁): ⟁ → ⊞(λ(t: ⟁, i: ⟁) → (
+  s ≔ shape(c[i], 0)
+  ⟡ (s < 0) {
+    ◉ → t ⟢
+    ◎ → t ✚ times[s] ✱ (1 ✚ i ÷ w ✚ 1000 ✱ (i ⌗ w))
+  }
+), 0, ⍳(#(c)))
+
+λpart1(b: Board): ⟁ → ⟡ b {
+  Board(_, w, c) → score(w, c)
+}
+
+// ── part 2: backtracking ──
+
+λstep(h: ⟁, w: ⟁, c: Array ▷ ⟁, i: ⟁, prev: ⟁, d: ⟁): ⟁ → ⟡ (d ≡ 4) {
+  ◉ → −1 ⟢
+  ◎ → (
+    n ≔ neighbor(h, w, i, d)
+    ⟡ (has(exits[shape(c[i], 0)], d) ∧ n ≠ prev) {
+      ◉ → n ⟢
+      ◎ → step(h, w, c, i, prev, d ✚ 1)
+    }
+  )
+}
+
+λwalk(h: ⟁, w: ⟁, c: Array ▷ ⟁, total: ⟁, start: ⟁, cur: ⟁, prev: ⟁, len: ⟁, seen: Array ▷ ○): Walk → (
+  n ≔ step(h, w, c, cur, prev, 0)
+  ⟡ (n < 0) {
+    ◉ → Walk(seen, ◎) ⟢
+    ◎ → ⟡ (n ≡ start) {
+      ◉ → Walk(seen, len < total) ⟢
+      ◎ → ⟡ (seen[n] ∨ shape(c[n], 0) < 0) {
+        ◉ → Walk(seen, ◎) ⟢
+        ◎ → walk(h, w, c, total, start, n, cur, len ✚ 1, ⊙(seen, n, ◉))
+      }
+    }
+  }
+)
+
+// BOTTLENECK: part 2, about 126 ms per search node (~730 nodes). shape() alone is 16 ms;
+// the rest is walking the traces and copying the "seen" array on every step.
+λpremature(h: ⟁, w: ⟁, c: Array ▷ ⟁, total: ⟁, i: ⟁, seen: Array ▷ ○): ○ → ⟡ (i ≡ #(c)) {
+  ◉ → ◎ ⟢
+  ◎ → ⟡ (seen[i] ∨ shape(c[i], 0) < 0) {
+    ◉ → premature(h, w, c, total, i ✚ 1, seen) ⟢
+    ◎ → ⟡ walk(h, w, c, total, i, i, −1, 1, ⊙(seen, i, ◉)) {
+      Walk(s, small) → small ∨ premature(h, w, c, total, i ✚ 1, s)
+    }
+  }
+}
+
+// possible directions of a mask: union of the exits of its shapes
+λdirs(mask: ⟁): ⟁ → ⊞(λ(acc: ⟁, d: ⟁) → ⟡ any(mask, d, ◉, 0) {
+  ◉ → acc ✚ pow2[d] ⟢
+  ◎ → acc
+}, 0, ⍳(4))
+
+// Tarjan DFS; ok = ◎ as soon as an articulation point appears
+// BOTTLENECK: part 2, about 186 ms per search node: the largest single cost of the whole repo.
+// 10 arguments per recursive call and a record update per visited cell.
+λdfs(h: ⟁, w: ⟁, pd: Array ▷ ⟁, st: Dfs, u: ⟁, parent: ⟁, root: ⟁, d: ⟁, low: ⟁, kids: ⟁): Dfs → ⟡ (¬st.ok ∨ d ≡ 4) {
+  ◉ → st.{ low: low } ⟢
+  ◎ → (
+    v ≔ neighbor(h, w, u, d)
+    linked ≔ ⟡ (v < 0) {
+      ◉ → ◎ ⟢
+      ◎ → has(pd[u], d) ∧ has(pd[v], (d ✚ 2) ⌗ 4)
+    }
+    ⟡ linked {
+      ◎ → dfs(h, w, pd, st, u, parent, root, d ✚ 1, low, kids) ⟢
+      ◉ → ⟡ (st.disc[v] ≡ 0) {
+        ◉ → (
+          t ≔ st.timer ✚ 1
+          child ≔ dfs(h, w, pd, st.{ disc: ⊙(st.disc, v, t) ⟢ timer: t }, v, u, root, 0, t, 0)
+          cut ≔ u ≡ root ∧ kids > 0 ∨ u ≠ root ∧ child.low ≥ st.disc[u]
+          dfs(h, w, pd, child.{ ok: child.ok ∧ ¬cut }, u, parent, root, d ✚ 1, ⊥(low, child.low), kids ✚ 1)
+        ) ⟢
+        ◎ → (
+          nlow ≔ ⟡ (v ≡ parent) {
+            ◉ → low ⟢
+            ◎ → ⊥(low, st.disc[v])
+          }
+          dfs(h, w, pd, st, u, parent, root, d ✚ 1, nlow, kids)
+        )
+      }
+    }
+  )
+}
+
+λfirstCell(c: Array ▷ ⟁, i: ⟁): ⟁ → ⟡ (c[i] ≠ 0) {
+  ◉ → i ⟢
+  ◎ → firstCell(c, i ✚ 1)
+}
+
+λbiconnected(h: ⟁, w: ⟁, c: Array ▷ ⟁, total: ⟁, table: Array ▷ ⟁): ○ → ⟡ (total ≤ 2) {
+  ◉ → ◉ ⟢
+  ◎ → (
+    pd ≔ ⊡(λ(m: ⟁) → table[m], c)
+    root ≔ firstCell(c, 0)
+    start ≔ Dfs { disc: ⊙(⊠(#(c), 0), root, 1) ⟢ low: 1 ⟢ timer: 1 ⟢ ok: ◉ }
+    r ≔ dfs(h, w, pd, start, root, −1, root, 0, 1, 0)
+    r.ok ∧ r.timer ≡ total
+  )
+}
+
+λcount(mask: ⟁): ⟁ → ⊞(λ(n: ⟁, s: ⟁) → ⟡ has(mask, s) {
+  ◉ → n ✚ 1 ⟢
+  ◎ → n
+}, 0, ⍳(6))
+
+λfixed(h: ⟁, w: ⟁, c: Array ▷ ⟁, counts: Array ▷ ⟁, i: ⟁): ⟁ → ⊞(λ(n: ⟁, d: ⟁) → (
+  v ≔ neighbor(h, w, i, d)
+  settled ≔ ⟡ (v < 0) {
+    ◉ → ◉ ⟢
+    ◎ → counts[c[v]] ≤ 1
+  }
+  ⟡ settled {
+    ◉ → n ✚ 1 ⟢
+    ◎ → n
+  }
+), 0, ⍳(4))
+
+// fewest candidates; ties: most already-decided neighbours
+λpick(h: ⟁, w: ⟁, c: Array ▷ ⟁, counts: Array ▷ ⟁): ⟁ → ⟡ ⊞(λ(b: Choice, i: ⟁) → (
+  k ≔ counts[c[i]]
+  ⟡ b {
+    Choice(bi, bk, bf) → ⟡ (k ≤ 1 ∨ k > bk) {
+      ◉ → b ⟢
+      ◎ → (
+        f ≔ fixed(h, w, c, counts, i)
+        ⟡ (k < bk ∨ f > bf) {
+          ◉ → Choice(i, k, f) ⟢
+          ◎ → b
+        }
+      )
+    }
+  }
+), Choice(−1, 7, −1), ⍳(#(c))) {
+  Choice(i, _, _) → i
+}
+
+// per-mask tables (0..63) are computed once
+Tables ≔ (Array ▷ ⟁, Array ▷ ⟁)
+
+λsearch(h: ⟁, w: ⟁, c: Array ▷ ⟁, corners: Array ▷ ⟁, total: ⟁, t: Tables): Array ▷ ⟁ → ⟡ t {
+  Tables(counts, table) → ⟡ (premature(h, w, c, total, 0, ⊠(#(c), ◎)) ∨ ⟡ biconnected(h, w, c, total, table) {
+    ◉ → ◎ ⟢
+    ◎ → ◉
+  }) {
+    ◉ → [] ⟢
+    ◎ → (
+      i ≔ pick(h, w, c, counts)
+      ⟡ (i < 0) {
+        ◉ → c ⟢
+        ◎ → try(h, w, c, corners, total, t, i, 0)
+      }
+    )
+  }
+}
+
+// LIMIT: no loops. Missing: while/for, so every loop is a recursive function carrying its state.
+λtry(h: ⟁, w: ⟁, c: Array ▷ ⟁, corners: Array ▷ ⟁, total: ⟁, t: Tables, i: ⟁, s: ⟁): Array ▷ ⟁ → ⟡ (s ≡ 6) {
+  ◉ → [] ⟢
+  ◎ → ⟡ has(c[i], s) {
+    ◎ → try(h, w, c, corners, total, t, i, s ✚ 1) ⟢
+    ◉ → (
+      next ≔ run(h, w, ⊙(c, i, pow2[s]), corners, [i])
+      found ≔ ⟡ next.ok {
+        ◉ → search(h, w, next.cands, next.corners, total, t) ⟢
+        ◎ → []
+      }
+      ⟡ (#(found) ≡ 0) {
+        ◉ → try(h, w, c, corners, total, t, i, s ✚ 1) ⟢
+        ◎ → found
+      }
+    )
+  }
+}
+
+λborder(h: ⟁, w: ⟁): Array ▷ ⟁ → ⊡(λ(i: ⟁) → (
+  r ≔ i ÷ (w ✚ 1)
+  c ≔ i ⌗ (w ✚ 1)
+  ⟡ (r ≡ 0 ∨ r ≡ h ∨ c ≡ 0 ∨ c ≡ w) {
+    ◉ → 0 ⟢
+    ◎ → 255
+  }
+), ⍳((h ✚ 1) ✱ (w ✚ 1)))
+
+λpart2(text: ⌘): ⟁ → ⟡ raw(text) {
+  Board(h, w, c) → (
+    st ≔ run(h, w, c, border(h, w), ⍳(h ✱ w))
+    total ≔ #(⊟(λ(m) → m ≠ 0, c))
+    t ≔ Tables(⊡(count, ⍳(64)), ⊡(dirs, ⍳(64)))
+    score(w, search(h, w, st.cands, st.corners, total, t))
+  )
+}
+
+λcheck(ok: ○): ∅ → ⟡ ok {
+  ◉ → ∅ ⟢
+  ◎ → ☄ Failure("assertion", "day09")
+}
+
+small ≔ "...#..\n......\nF...F.\nL..7..\n......\n...#..\n"
+t1 ≔ check(part1(parse(small)) ≡ 290521)
+t2 ≔ check(part2(small) ≡ 662985)
+input ≔ ⌁↓⎙(∅)
+o1 ≔ ⌁↑("Part 1: " ✚ ⍕(part1(parse(input))))
+o2 ≔ ⌁↑("Part 2: " ✚ ⍕(part2(input)))
+❧

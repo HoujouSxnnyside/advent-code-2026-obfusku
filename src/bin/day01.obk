@@ -1,0 +1,48 @@
+// Day 01 — most and least frequent IDs. Port of src/bin/day01.rs.
+//   obfusku run src/bin/day01.obk < inputs/day01.txt
+//
+// Benchmark (total: Obfusku 8 ms, Rust release 2 ms). Obfusku phases:
+//   parse lines        1.5 ms
+//   count frequencies  2.1 ms
+//   sort + products    0.3 ms
+// LIMIT: no tuples. Missing: anonymous pairs, so each one needs a named type.
+Freq ≔ (⟁, ⟁)
+
+λparse(l: ⌘): ⟁ → ⟡ ↦(⌫(l)) {
+  ✓(n) → n ⟢
+  ✗(e) → ☄ Failure("parse", e)
+}
+
+λcount(m: Map ▷ ⟁ ▷ ⟁, id: ⟁): Map ▷ ⟁ ▷ ⟁ → ⟡ ⌕(m, id) {
+  ⧫(n) → ⊎(m, id, n ✚ 1) ⟢
+  ⦰ → ⊎(m, id, 1)
+}
+
+// LIMIT: ⍋ takes no comparator. Missing: sort_by. Frequency (desc) then id is packed into one Int.
+λkey(m: Map ▷ ⟁ ▷ ⟁, id: ⟁): ⟁ → ⟡ ⌕(m, id) {
+  ⧫(n) → n ✱ 1000000000000 ✚ id ⟢
+  ⦰ → 0
+}
+
+λproduct(a: Array ▷ ⟁, from: ⟁): ⟁ → a[from] ⌗ 1000000000000 ✱ (a[from ✚ 1] ⌗ 1000000000000) ✱ (a[from ✚ 2] ⌗ 1000000000000)
+
+λsolve(text: ⌘): Freq → (
+  lines ≔ ⌿(λ(l) → ⍴(⌫(l)) > 0, ⫽("\n", text))
+  m ≔ ⌽(count, ⍬, ⟐(parse, lines))
+  sorted ≔ ⍋(⇋(⟐(key(m, •), ⌸(m))))
+  Freq(product(sorted, #(sorted) ☠︎ 3), product(sorted, 0))
+)
+
+λreport(p: Freq): ∅ → ⟡ p {
+  Freq(a, b) → ⌁↑("Part 1: " ✚ ⍕(a) ✚ "\nPart 2: " ✚ ⍕(b))
+}
+
+λcheck(ok: ○): ∅ → ⟡ ok {
+  ◉ → ∅ ⟢
+  ◎ → ☄ Failure("assertion", "day01")
+}
+
+example ≔ "57\n57\n55\n57\n76\n78\n57\n45\n43\n78\n43\n76\n43\n78\n57\n45\n57\n76\n43\n43\n76\n"
+t ≔ check(solve(example) ≡ Freq(186276, 193050))
+main ≔ report(solve(⌁↓⎙(∅)))
+❧

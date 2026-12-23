@@ -1,0 +1,275 @@
+// Day 10 — robot cats to shelters (A*). Port of src/bin/day10.rs.
+//   obfusku run src/bin/day10.obk < inputs/day10.txt
+//
+// Benchmark (total: Obfusku 19.8 s, Rust release 129 ms). Obfusku phases:
+//   region 1 (4 robots)   part 1 / part 2              24 ms / 103 ms
+//   region 2 (12 robots)  part 1 / part 2              0.9 s / 3.0 s
+//   region 3 (5 robots)   part 1 / part 2              54 ms / 1.0 s
+//   region 4 (3 robots)   part 1 / part 2              39 ms / 1.7 s
+//   region 5 (2 robots)   part 1 / part 2  <- slowest  95 ms / 12.3 s
+// LIMIT: no priority queue. Missing: a heap in the stdlib. A Map of (f, h) buckets is used.
+Region ≔ { h: ⟁ ⟢ w: ⟁ ⟢ open: Array ▷ ○ ⟢ robots: Array ▷ ⟁ ⟢ shelters: Array ▷ ⟁ }
+Node ≔ (⟁, ⟁, Array ▷ ⟁)
+Search ≔ { queue: Map ▷ ⟁ ▷ (List ▷ Node) ⟢ best: Map ▷ ⌘ ▷ ⟁ }
+Hung ≔ { u: Array ▷ ⟁ ⟢ v: Array ▷ ⟁ ⟢ p: Array ▷ ⟁ ⟢ way: Array ▷ ⟁ ⟢ minv: Array ▷ ⟁ ⟢ used: Array ▷ ○ }
+// LIMIT: no tuples. Missing: anonymous pairs, so each one needs a named type.
+Scan ≔ (Hung, ⟁, ⟁)
+Walk ≔ (Array ▷ ⟁, Array ▷ ⟁)
+
+inf ≔ 1000000000
+
+λneighbor(h: ⟁, w: ⟁, i: ⟁, d: ⟁): ⟁ → ⟡ d {
+  0 → ⟡ (i ≥ w) {
+    ◉ → i ☠︎ w ⟢
+    ◎ → −1
+  } ⟢
+  1 → ⟡ (i ✚ w < h ✱ w) {
+    ◉ → i ✚ w ⟢
+    ◎ → −1
+  } ⟢
+  2 → ⟡ (i ⌗ w > 0) {
+    ◉ → i ☠︎ 1 ⟢
+    ◎ → −1
+  } ⟢
+  _ → ⟡ (i ⌗ w < w ☠︎ 1) {
+    ◉ → i ✚ 1 ⟢
+    ◎ → −1
+  }
+}
+
+λparse(text: ⌘): Region → (
+  lines ≔ ⇋(⌿(λ(l) → ⍴(l) > 0, ⟐(⌫, ⫽("\n", text))))
+  w ≔ ⍴(lines[0])
+  cells ≔ ⊞(λ(acc: Array ▷ ⌘, l: ⌘) → ⍪(acc, ⇋(⍂(l))), [], lines)
+  all ≔ ⍳(#(cells))
+  Region { h: #(lines) ⟢ w: w ⟢ open: ⊡(λ(c) → c ≠ "#", cells) ⟢ robots: ⊟(λ(i: ⟁) → cells[i] ≡ "@", all) ⟢ shelters: ⊟(λ(i: ⟁) → cells[i] ≡ "S", all) }
+)
+
+// multi-source BFS
+λbfs(g: Region, dist: Array ▷ ⟁, queue: Array ▷ ⟁, at: ⟁): Array ▷ ⟁ → ⟡ (at ≡ #(queue)) {
+  ◉ → dist ⟢
+  ◎ → (
+    u ≔ queue[at]
+    ⟡ ⊞(λ(s: Walk, d: ⟁) → ⟡ s {
+      Walk(ds, q) → (
+        v ≔ neighbor(g.h, g.w, u, d)
+        free ≔ ⟡ (v < 0) {
+          ◉ → ◎ ⟢
+          ◎ → g.open[v] ∧ ds[v] ≡ inf
+        }
+        ⟡ free {
+          ◉ → Walk(⊙(ds, v, ds[u] ✚ 1), ⊕(q, v)) ⟢
+          ◎ → s
+        }
+      )
+    }, Walk(dist, queue), ⍳(4)) {
+      Walk(ds, q) → bfs(g, ds, q, at ✚ 1)
+    }
+  )
+}
+
+λfrom(g: Region, origins: Array ▷ ⟁): Array ▷ ⟁ → (
+  start ≔ ⊞(λ(d: Array ▷ ⟁, s: ⟁) → ⊙(d, s, 0), ⊠(g.h ✱ g.w, inf), origins)
+  bfs(g, start, origins, 0)
+)
+
+// ── Hungarian (indices 1..n, 0 is the sentinel) ──
+
+λscan(cost: Array ▷ (Array ▷ ⟁), s: Scan, j0: ⟁, i0: ⟁, j: ⟁): Scan → ⟡ s {
+  Scan(st, delta, j1) → ⟡ st.used[j] {
+    ◉ → s ⟢
+    ◎ → (
+      cur ≔ cost[i0 ☠︎ 1][j ☠︎ 1] ☠︎ st.u[i0] ☠︎ st.v[j]
+      n ≔ ⟡ (cur < st.minv[j]) {
+        ◉ → st.{ minv: ⊙(st.minv, j, cur) ⟢ way: ⊙(st.way, j, j0) } ⟢
+        ◎ → st
+      }
+      ⟡ (n.minv[j] < delta) {
+        ◉ → Scan(n, n.minv[j], j) ⟢
+        ◎ → Scan(n, delta, j1)
+      }
+    )
+  }
+}
+
+λshift(st: Hung, delta: ⟁, j: ⟁): Hung → ⟡ st.used[j] {
+  ◉ → (
+    i ≔ st.p[j]
+    st.{ u: ⊙(st.u, i, st.u[i] ✚ delta) ⟢ v: ⊙(st.v, j, st.v[j] ☠︎ delta) }
+  ) ⟢
+  ◎ → st.{ minv: ⊙(st.minv, j, st.minv[j] ☠︎ delta) }
+}
+
+λgrow(cost: Array ▷ (Array ▷ ⟁), m: ⟁, st: Hung, j0: ⟁): Walk → (
+  s0 ≔ st.{ used: ⊙(st.used, j0, ◉) }
+  i0 ≔ s0.p[j0]
+  ⟡ ⊞(λ(s: Scan, k: ⟁) → scan(cost, s, j0, i0, k ✚ 1), Scan(s0, inf, 0), ⍳(m)) {
+    Scan(s1, delta, j1) → (
+      s2 ≔ ⊞(λ(s: Hung, j: ⟁) → shift(s, delta, j), s1, ⍳(m ✚ 1))
+      ⟡ (s2.p[j1] ≡ 0) {
+        ◉ → augment(s2.way, s2.p, j1, s2.u, s2.v) ⟢
+        ◎ → grow(cost, m, s2, j1)
+      }
+    )
+  }
+)
+
+// returns (p, u ++ v)
+λaugment(way: Array ▷ ⟁, p: Array ▷ ⟁, j0: ⟁, u: Array ▷ ⟁, v: Array ▷ ⟁): Walk → (
+  j1 ≔ way[j0]
+  np ≔ ⊙(p, j0, p[j1])
+  ⟡ (j1 ≡ 0) {
+    ◉ → Walk(np, ⍪(u, v)) ⟢
+    ◎ → augment(way, np, j1, u, v)
+  }
+)
+
+λrows(cost: Array ▷ (Array ▷ ⟁), n: ⟁, m: ⟁, i: ⟁, p: Array ▷ ⟁, uv: Array ▷ ⟁): ⟁ → ⟡ (i > n) {
+  ◉ → −uv[n ✚ 1] ⟢
+  ◎ → (
+    st ≔ Hung { u: ⌷(0, n ✚ 1, uv) ⟢ v: ⌷(n ✚ 1, m ✚ 1, uv) ⟢ p: ⊙(p, 0, i) ⟢ way: ⊠(m ✚ 1, 0) ⟢ minv: ⊠(m ✚ 1, inf) ⟢ used: ⊠(m ✚ 1, ◎) }
+    ⟡ grow(cost, m, st, 0) {
+      Walk(np, nuv) → rows(cost, n, m, i ✚ 1, np, nuv)
+    }
+  )
+}
+
+λmatching(cost: Array ▷ (Array ▷ ⟁)): ⟁ → (
+  n ≔ #(cost)
+  m ≔ #(cost[0])
+  total ≔ rows(cost, n, m, 1, ⊠(m ✚ 1, 0), ⊠(n ✚ m ✚ 2, 0))
+  ⊥(total, inf)
+)
+
+// ── generic A*: expand yields successors, heur the lower bound ──
+
+λoffer(s: Search, g: ⟁, state: Array ▷ ⟁, heur: Array ▷ ⟁ → ⟁): Search → (
+  key ≔ ⍕(state)
+  better ≔ ⟡ ⌕(s.best, key) {
+    ⧫(old) → g < old ⟢
+    ⦰ → ◉
+  }
+  ⟡ better {
+    ◎ → s ⟢
+    ◉ → (
+      h ≔ heur(state)
+      ⟡ (h < inf) {
+        ◎ → s ⟢
+        ◉ → (
+          pri ≔ (g ✚ h) ✱ 100000 ✚ h
+          bucket ≔ ⟡ ⌕(s.queue, pri) {
+            ⧫(l) → l ⟢
+            ⦰ → ⊘
+          }
+          s.{ queue: ⊎(s.queue, pri, ⁝(Node(g, h, state), bucket)) ⟢ best: ⊎(s.best, key, g) }
+        )
+      }
+    )
+  }
+)
+
+// BOTTLENECK: part 2 of region 5, 12.3 s of 19.8 s: 155,155 states popped (~79 us each).
+// No single hot spot: one broadcast is 3 us and one offer 3 us, both done 4 times per state.
+λastar(s: Search, heur: Array ▷ ⟁ → ⟁, expand: Array ▷ ⟁ → Array ▷ (Array ▷ ⟁), done: Array ▷ ⟁ → ○): ⟁ → ⟡ ⌸(s.queue) {
+  ⊘ → ☄ Failure("search", "no solution") ⟢
+  ⁝(pri, _) → ⟡ ⌕(s.queue, pri) {
+    ⦰ → ☄ Failure("search", "bucket") ⟢
+    ⧫(bucket) → ⟡ bucket {
+      ⊘ → astar(s.{ queue: ⊖(s.queue, pri) }, heur, expand, done) ⟢
+      ⁝(node, rest) → ⟡ node {
+        Node(g, h, state) → (
+          popped ≔ s.{ queue: ⊎(s.queue, pri, rest) }
+          ⟡ (h ≡ 0 ∧ done(state)) {
+            ◉ → g ⟢
+            ◎ → (
+              stale ≔ ⟡ ⌕(s.best, ⍕(state)) {
+                ⧫(old) → old < g ⟢
+                ⦰ → ◎
+              }
+              ⟡ stale {
+                ◉ → astar(popped, heur, expand, done) ⟢
+                ◎ → astar(⊞(λ(acc: Search, n: Array ▷ ⟁) → offer(acc, g ✚ 1, n, heur), popped, expand(state)), heur, expand, done)
+              }
+            )
+          }
+        )
+      }
+    }
+  }
+}
+
+λsolveFrom(g: Region, heur: Array ▷ ⟁ → ⟁, expand: Array ▷ ⟁ → Array ▷ (Array ▷ ⟁), done: Array ▷ ⟁ → ○): ⟁ → (
+  start ≔ ⍋(g.robots)
+  astar(offer(Search { queue: ⍬ ⟢ best: ⍬ }, 0, start, heur), heur, expand, done)
+)
+
+λhas(a: Array ▷ ⟁, x: ⟁): ○ → #(⊟(λ(y: ⟁) → y ≡ x, a)) > 0
+
+// ── part 1: one robot at a time ──
+
+λsingle(g: Region, state: Array ▷ ⟁): Array ▷ (Array ▷ ⟁) → ⊞(λ(acc: Array ▷ (Array ▷ ⟁), i: ⟁) → ⊞(λ(a: Array ▷ (Array ▷ ⟁), d: ⟁) → (
+  v ≔ neighbor(g.h, g.w, state[i], d)
+  free ≔ ⟡ (v < 0) {
+    ◉ → ◎ ⟢
+    ◎ → g.open[v] ∧ ¬has(state, v)
+  }
+  ⟡ free {
+    ◉ → ⊕(a, ⍋(⊙(state, i, v))) ⟢
+    ◎ → a
+  }
+), acc, ⍳(4)), [], ⍳(#(state)))
+
+λpart1region(g: Region): ⟁ → (
+  dists ≔ ⊡(λ(s) → from(g, [s]), g.shelters)
+  heur ≔ λ(state: Array ▷ ⟁) → matching(⊡(λ(cell: ⟁) → ⊡(λ(d: Array ▷ ⟁) → d[cell], dists), state))
+  done ≔ λ(state: Array ▷ ⟁) → #(⊟(λ(c) → ¬has(g.shelters, c), state)) ≡ 0
+  solveFrom(g, heur, λ(state) → single(g, state), done)
+)
+
+// ── part 2: broadcast ──
+
+// front-most first so trains of robots do not block each other
+λbroadcast(g: Region, state: Array ▷ ⟁, d: ⟁): Array ▷ ⟁ → (
+  n ≔ #(state)
+  forward ≔ d ≡ 1 ∨ d ≡ 3
+  moved ≔ ⊞(λ(occ: Array ▷ ⟁, k: ⟁) → (
+    i ≔ ⟡ forward {
+      ◉ → n ☠︎ 1 ☠︎ k ⟢
+      ◎ → k
+    }
+    v ≔ neighbor(g.h, g.w, occ[i], d)
+    free ≔ ⟡ (v < 0) {
+      ◉ → ◎ ⟢
+      ◎ → g.open[v] ∧ ¬has(occ, v)
+    }
+    ⟡ free {
+      ◉ → ⊙(occ, i, v) ⟢
+      ◎ → occ
+    }
+  ), state, ⍳(n))
+  ⍋(moved)
+)
+
+λpart2region(g: Region): ⟁ → (
+  near ≔ from(g, g.shelters)
+  heur ≔ λ(state: Array ▷ ⟁) → ⊞(λ(m: ⟁, c: ⟁) → ⊤(m, near[c]), 0, state)
+  expand ≔ λ(state: Array ▷ ⟁) → ⊡(λ(d: ⟁) → broadcast(g, state, d), ⍳(4))
+  solveFrom(g, heur, expand, λ(state: Array ▷ ⟁) → ◉)
+)
+
+λproduct(text: ⌘, f: Region → ⟁): ⟁ → (
+  regions ≔ ⌿(λ(r) → ⍴(⌫(r)) > 0, ⫽("\n\n", text))
+  ⌽(λ(acc: ⟁, r: ⌘) → acc ✱ f(parse(r)), 1, regions)
+)
+
+λcheck(ok: ○): ∅ → ⟡ ok {
+  ◉ → ∅ ⟢
+  ◎ → ☄ Failure("assertion", "day10")
+}
+
+ex ≔ "###################\n#@#...#@....#@....#\n#.#.#.#.###.#.#####\n#...#.#.#.#.#.#...#\n#.#####.#.#.#.#.#.#\n#....S#...#S#...#S#\n###################\n"
+t1 ≔ check(product(ex, part1region) ≡ 28 ∧ product(ex, part2region) ≡ 21)
+input ≔ ⌁↓⎙(∅)
+o1 ≔ ⌁↑("Part 1: " ✚ ⍕(product(input, part1region)))
+o2 ≔ ⌁↑("Part 2: " ✚ ⍕(product(input, part2region)))
+❧

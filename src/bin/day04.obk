@@ -1,0 +1,63 @@
+// Day 04 — minimum period of a gappy barcode. Port of src/bin/day04.rs.
+//   obfusku run src/bin/day04.obk < inputs/day04.txt
+//
+// Benchmark (total: Obfusku 578 ms, Rust release 19 ms). Obfusku phases:
+//   part 1 (every line)                 31 ms
+//   part 2 (joined string)  <- slowest  548 ms
+// LIMIT: no tuples. Missing: anonymous pairs, so each one needs a named type.
+Known ≔ (⟁, ⌘)
+
+λknown(s: ⌘): Array ▷ Known → (
+  cs ≔ ⇋(⍂(s))
+  ⊞(λ(acc, i) → ⟡ (cs[i] ≡ "?") {
+    ◉ → acc ⟢
+    ◎ → ⊕(acc, Known(i, cs[i]))
+  }, [], ⍳(#(cs)))
+)
+
+// BOTTLENECK: part 2, 548 ms. Every candidate period rebuilds a persistent Map from scratch.
+// NOT PORTED (not a language limit): the original NTT route for long barcodes.
+λfits(k: Array ▷ Known, p: ⟁, i: ⟁, slot: Map ▷ ⟁ ▷ ⌘): ○ → ⟡ (i ≡ #(k)) {
+  ◉ → ◉ ⟢
+  ◎ → ⟡ k[i] {
+    Known(pos, color) → ⟡ ⌕(slot, pos ⌗ p) {
+      ⦰ → fits(k, p, i ✚ 1, ⊎(slot, pos ⌗ p, color)) ⟢
+      ⧫(c) → ⟡ (c ≡ color) {
+        ◉ → fits(k, p, i ✚ 1, slot) ⟢
+        ◎ → ◎
+      }
+    }
+  }
+}
+
+λsearch(k: Array ▷ Known, n: ⟁, p: ⟁): ⟁ → ⟡ (p ≥ n) {
+  ◉ → n ⟢
+  ◎ → ⟡ fits(k, p, 0, ⍬) {
+    ◉ → p ⟢
+    ◎ → search(k, n, p ✚ 1)
+  }
+}
+
+λshortest(s: ⌘): ⟁ → (
+  k ≔ known(s)
+  ⟡ (#(k) ≤ 1) {
+    ◉ → 1 ⟢
+    ◎ → search(k, ⍴(s), 1)
+  }
+)
+
+λlines(text: ⌘): List ▷ ⌘ → ⌿(λ(l) → ⍴(l) > 0, ⟐(⌫, ⫽("\n", text)))
+
+λpart1(text: ⌘): ⟁ → ⌽(λ(a: ⟁, l) → a ✚ shortest(l), 0, lines(text))
+λpart2(text: ⌘): ⟁ → shortest(⫴("", lines(text)))
+
+λcheck(ok: ○): ∅ → ⟡ ok {
+  ◉ → ∅ ⟢
+  ◎ → ☄ Failure("assertion", "day04")
+}
+
+t1 ≔ check(part1("rgbrgbrgbr\n?rv\no??v???y\n??bg?v??\n??b?????\n???\n") ≡ 16)
+input ≔ ⌁↓⎙(∅)
+o1 ≔ ⌁↑("Part 1: " ✚ ⍕(part1(input)))
+o2 ≔ ⌁↑("Part 2: " ✚ ⍕(part2(input)))
+❧

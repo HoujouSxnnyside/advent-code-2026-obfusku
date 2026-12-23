@@ -1,0 +1,128 @@
+// Day 07 — coordinates from a linear system. Port of src/bin/day07.rs.
+//   obfusku run src/bin/day07.obk < inputs/day07.txt
+//
+// Benchmark (total: Obfusku 370 ms, Rust release 6 ms). Obfusku phases:
+//   elimination, parse included  <- slowest  368 ms
+//   read both answers                        <0.1 ms
+Row ≔ { co: Map ▷ ⌘ ▷ ⟁ ⟢ x: ⟁ ⟢ y: ⟁ }
+Term ≔ (⌘, ⟁)
+
+// LIMIT: no i128/u128. Missing: wide multiplication. The original prime 2^61-1 would overflow,
+// so one 30-bit prime is used instead of two primes.
+p ≔ 1000000007
+
+λmd(v: ⟁): ⟁ → (v ⌗ p ✚ p) ⌗ p
+
+λpow(b: ⟁, e: ⟁): ⟁ → ⟡ (e ≡ 0) {
+  ◉ → 1 ⟢
+  ◎ → (
+    h ≔ pow(b ✱ b ⌗ p, e ÷ 2)
+    ⟡ (e ⌗ 2 ≡ 0) {
+      ◉ → h ⟢
+      ◎ → h ✱ b ⌗ p
+    }
+  )
+}
+
+λget(m: Map ▷ ⌘ ▷ ⟁, k: ⌘): ⟁ → ⟡ ⌕(m, k) {
+  ⧫(v) → v ⟢
+  ⦰ → 0
+}
+
+λaddco(m: Map ▷ ⌘ ▷ ⟁, k: ⌘, c: ⟁): Map ▷ ⌘ ▷ ⟁ → (
+  v ≔ md(get(m, k) ✚ c)
+  ⟡ (v ≡ 0) {
+    ◉ → ⊖(m, k) ⟢
+    ◎ → ⊎(m, k, v)
+  }
+)
+
+// row - f·other
+λelim(row: Row, other: Row, f: ⟁): Row → (
+  co ≔ ⌽(λ(m: Map ▷ ⌘ ▷ ⟁, k: ⌘) → addco(m, k, −f ✱ get(other.co, k)), row.co, ⌸(other.co))
+  Row { co: co ⟢ x: md(row.x ☠︎ f ✱ other.x) ⟢ y: md(row.y ☠︎ f ✱ other.y) }
+)
+
+λreduce(piv: Map ▷ ⌘ ▷ Row, row: Row): Row → ⌽(λ(r: Row, k: ⌘) → ⟡ ⌕(piv, k) {
+  ⧫(pr) → elim(r, pr, get(r.co, k)) ⟢
+  ⦰ → r
+}, row, ⌸(row.co))
+
+// BOTTLENECK: 368 ms (the whole day). Each new pivot folds over ALL pivots to clean them,
+// and every row is a persistent Map that gets rebuilt.
+λinsert(piv: Map ▷ ⌘ ▷ Row, raw: Row): Map ▷ ⌘ ▷ Row → (
+  r ≔ reduce(piv, raw)
+  ⟡ (⊛(r.co) ≡ 0) {
+    ◉ → piv ⟢
+    ◎ → (
+      v ≔ ⇋(⌸(r.co))[0]
+      inv ≔ pow(get(r.co, v), p ☠︎ 2)
+      nr ≔ Row { co: ⌽(λ(m: Map ▷ ⌘ ▷ ⟁, k: ⌘) → ⊎(m, k, get(r.co, k) ✱ inv ⌗ p), ⍬, ⌸(r.co)) ⟢ x: r.x ✱ inv ⌗ p ⟢ y: r.y ✱ inv ⌗ p }
+      cleaned ≔ ⌽(λ(m: Map ▷ ⌘ ▷ Row, k: ⌘) → ⟡ ⌕(m, k) {
+        ⧫(o) → (
+          f ≔ get(o.co, v)
+          ⟡ (f ≡ 0) {
+            ◉ → m ⟢
+            ◎ → ⊎(m, k, elim(o, nr, f))
+          }
+        ) ⟢
+        ⦰ → m
+      }, piv, ⌸(piv))
+      ⊎(cleaned, v, nr)
+    )
+  }
+)
+
+λnum(s: ⌘): ⟁ → ⟡ ↦(⤳("+", "", s)) {
+  ✓(n) → n ⟢
+  ✗(e) → ☄ Failure("parse", e)
+}
+
+λrow(terms: List ▷ Term, coords: ⌘): Row → (
+  c ≔ ⇋(⫽(",", coords))
+  Row { co: ⌽(λ(m: Map ▷ ⌘ ▷ ⟁, t: Term) → ⟡ t {
+    Term(k, v) → addco(m, k, v)
+  }, ⍬, terms) ⟢ x: md(num(c[0])) ⟢ y: md(num(c[1])) }
+)
+
+λclue(line: ⌘): Row → (
+  w ≔ ⇋(⫽(" ", line))
+  ⟡ w[2] {
+    "at" → row(⁝(Term(w[0], 1), ⊘), w[3]) ⟢
+    "between" → row(⁝(Term(w[0], 2), ⁝(Term(w[3], −1), ⁝(Term(w[5], −1), ⊘))), "0,0") ⟢
+    _ → row(⁝(Term(w[0], 1), ⁝(Term(w[4], −1), ⊘)), w[2])
+  }
+)
+
+λsigned(v: ⟁): ⟁ → ⟡ (v > p ÷ 2) {
+  ◉ → v ☠︎ p ⟢
+  ◎ → v
+}
+
+λwhere(piv: Map ▷ ⌘ ▷ Row, name: ⌘): ⌘ → ⟡ ⌕(piv, name) {
+  ⧫(r) → ⟡ (⊛(r.co) ≡ 1) {
+    ◉ → ⍕(signed(r.x)) ✚ "," ✚ ⍕(signed(r.y)) ⟢
+    ◎ → "indeterminado"
+  } ⟢
+  ⦰ → "indeterminado"
+}
+
+// known positions first: keeps the rows short
+λsolve(text: ⌘): Map ▷ ⌘ ▷ Row → (
+  lines ≔ ⌿(λ(l) → ⍴(l) > 0, ⟐(⌫, ⫽("\n", text)))
+  known ≔ ⌿(λ(l) → ∋(" is at ", l), lines)
+  rest ≔ ⌿(λ(l) → ¬∋(" is at ", l), lines)
+  put ≔ λ(m: Map ▷ ⌘ ▷ Row, l: ⌘) → insert(m, clue(l))
+  ⌽(put, ⌽(put, ⍬, known), rest)
+)
+
+λcheck(ok: ○): ∅ → ⟡ ok {
+  ◉ → ∅ ⟢
+  ◎ → ☄ Failure("assertion", "day07")
+}
+
+t1 ≔ check(where(solve("A is at 10606,13707\nB is +17,-161 from A\nC is -91,+60 from D\nE is at 10379,13888\nG is +0,-0 from H\nSHOVEL is between F and C\nF is at 9960,13817\nD is between E and B\n"), "SHOVEL") ≡ "10185,13797")
+piv ≔ solve(⌁↓⎙(∅))
+o1 ≔ ⌁↑("Part 1: " ✚ where(piv, "SHOVEL"))
+o2 ≔ ⌁↑("Part 2: " ✚ where(piv, "X"))
+❧

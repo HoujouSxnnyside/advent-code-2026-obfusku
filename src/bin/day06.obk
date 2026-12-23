@@ -1,0 +1,143 @@
+// Day 06 — rebuild the light grid. Port of src/bin/day06.rs.
+//   obfusku run src/bin/day06.obk < inputs/day06.txt
+//
+// Benchmark (total: Obfusku 37 ms, Rust release 2 ms). Obfusku phases:
+//   parse graph  <- slowest  16.5 ms
+//   rebuild grid             12.5 ms
+//   part 1                   <0.1 ms
+//   part 2                   3.0 ms
+// LIMIT: no tuples. Missing: anonymous pairs, so each one needs a named type.
+Pt ≔ (⟁, ⟁)
+Graph ≔ (Map ▷ ⟁ ▷ (Set ▷ ⟁), ⟁)
+Fill ≔ (Map ▷ ⟁ ▷ ⟁, Set ▷ ⟁)
+
+λnum(s: ⌘): ⟁ → ⟡ ↦(⌫(s)) {
+  ✓(n) → n ⟢
+  ✗(e) → ☄ Failure("parse", e)
+}
+
+λnbs(m: Map ▷ ⟁ ▷ (Set ▷ ⟁), u: ⟁): Set ▷ ⟁ → ⟡ ⌕(m, u) {
+  ⧫(s) → s ⟢
+  ⦰ → ⍭
+}
+
+λlink(m: Map ▷ ⟁ ▷ (Set ▷ ⟁), u: ⟁, v: ⟁): Map ▷ ⟁ ▷ (Set ▷ ⟁) → ⟡ (u ≡ v) {
+  ◉ → m ⟢
+  ◎ → (
+    m2 ≔ ⊎(m, u, ⊌(nbs(m, u), v))
+    ⊎(m2, v, ⊌(nbs(m2, v), u))
+  )
+}
+
+λline(m: Map ▷ ⟁ ▷ (Set ▷ ⟁), l: ⌘): Map ▷ ⟁ ▷ (Set ▷ ⟁) → (
+  parts ≔ ⇋(⫽("-", l))
+  u ≔ num(parts[0])
+  ⌽(λ(g: Map ▷ ⟁ ▷ (Set ▷ ⟁), v: ⟁) → link(g, u, v), m, ⟐(num, ⫽(",", parts[1])))
+)
+
+λdegree(m: Map ▷ ⟁ ▷ (Set ▷ ⟁), u: ⟁): ⟁ → ⊚(nbs(m, u))
+
+λpick(m: Map ▷ ⟁ ▷ (Set ▷ ⟁), seen: Set ▷ ⟁, from: ⟁, ok: ⟁ → ○): ⟁ → ⟡ ⇋(⌿(λ(v: ⟁) → ¬∈(seen, v) ∧ ok(v), ⌻(nbs(m, from))))[0] {
+  v → v
+}
+
+λside(n: ⟁, k: ⟁): ⟁ → ⟡ (k ✱ k ≥ n) {
+  ◉ → k ⟢
+  ◎ → side(n, k ✚ 1)
+}
+
+λput(f: Fill, key: ⟁, id: ⟁): Fill → ⟡ f {
+  Fill(g, seen) → Fill(⊎(g, key, id), ⊌(seen, id))
+}
+
+λcell(m: Map ▷ ⟁ ▷ (Set ▷ ⟁), n: ⟁, f: Fill, i: ⟁): Fill → ⟡ f {
+  Fill(g, seen) → (
+    r ≔ i ÷ n
+    c ≔ i ⌗ n
+    at ≔ λ(k: ⟁) → ⟡ ⌕(g, k) {
+      ⧫(v) → v ⟢
+      ⦰ → ☄ Failure("grid", "gap")
+    }
+    ⟡ (r ≡ 0) {
+      ◉ → ⟡ c {
+        0 → f ⟢
+        1 → put(f, 1, pick(m, seen, at(0), λ(v: ⟁) → ◉)) ⟢
+        _ → put(f, i, pick(m, seen, at(i ☠︎ 1), λ(v: ⟁) → degree(m, v) < 4))
+      } ⟢
+      ◎ → ⟡ (c ≡ 0) {
+        ◉ → put(f, i, pick(m, seen, at(i ☠︎ n), λ(v: ⟁) → ◉)) ⟢
+        ◎ → (
+          left ≔ nbs(m, at(i ☠︎ 1))
+          put(f, i, pick(m, seen, at(i ☠︎ n), λ(v: ⟁) → ∈(left, v)))
+        )
+      }
+    }
+  )
+}
+
+// grid as a Map: position (r·n+c) -> id
+λgrid(m: Map ▷ ⟁ ▷ (Set ▷ ⟁), n: ⟁): Map ▷ ⟁ ▷ ⟁ → (
+  start ≔ ⇋(⌿(λ(u: ⟁) → degree(m, u) ≡ 2, ⌸(m)))[0]
+  ⟡ ⊞(λ(f: Fill, i: ⟁) → cell(m, n, f, i), Fill(⊎(⍬, 0, start), ⊌(⍭, start)), ⍳(n ✱ n)) {
+    Fill(g, _) → g
+  }
+)
+
+λfind(g: Map ▷ ⟁ ▷ ⟁, n: ⟁, id: ⟁): Pt → (
+  k ≔ ⇋(⌿(λ(k: ⟁) → ⟡ ⌕(g, k) {
+    ⧫(v) → v ≡ id ⟢
+    ⦰ → ◎
+  }, ⌸(g)))[0]
+  Pt(k ÷ n, k ⌗ n)
+)
+
+λlocate(g: Map ▷ ⟁ ▷ ⟁, n: ⟁, w1: Pt, w2: Pt, w3: Pt, target: ⟁): ⌘ → ⟡ find(g, n, 1) {
+  Pt(r1, c1) → ⟡ find(g, n, 2) {
+    Pt(r2, c2) → ⟡ find(g, n, 3) {
+      Pt(r3, c3) → ⟡ find(g, n, target) {
+        Pt(rt, ct) → ⟡ w1 {
+          Pt(x1, y1) → ⟡ w2 {
+            Pt(x2, y2) → ⟡ w3 {
+              Pt(x3, y3) → (
+                dr2 ≔ r2 ☠︎ r1
+                dc2 ≔ c2 ☠︎ c1
+                dr3 ≔ r3 ☠︎ r1
+                dc3 ≔ c3 ☠︎ c1
+                det ≔ dr2 ✱ dc3 ☠︎ dr3 ✱ dc2
+                a ≔ (x2 ☠︎ x1) ✱ dc3 ☠︎ (x3 ☠︎ x1) ✱ dc2
+                b ≔ dr2 ✱ (x3 ☠︎ x1) ☠︎ dr3 ✱ (x2 ☠︎ x1)
+                d ≔ (y2 ☠︎ y1) ✱ dc3 ☠︎ (y3 ☠︎ y1) ✱ dc2
+                e ≔ dr2 ✱ (y3 ☠︎ y1) ☠︎ dr3 ✱ (y2 ☠︎ y1)
+                x ≔ x1 ✚ (a ✱ (rt ☠︎ r1) ✚ b ✱ (ct ☠︎ c1)) ÷ det
+                y ≔ y1 ✚ (d ✱ (rt ☠︎ r1) ✚ e ✱ (ct ☠︎ c1)) ÷ det
+                ⍕(x) ✚ "," ✚ ⍕(y)
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+λparse(text: ⌘): Map ▷ ⟁ ▷ (Set ▷ ⟁) → ⌽(line, ⍬, ⌿(λ(l) → ⍴(l) > 0, ⟐(⌫, ⫽("\n", text))))
+
+λmiddle(g: Map ▷ ⟁ ▷ ⟁, n: ⟁): ⟁ → ⟡ ⌕(g, n ÷ 2 ✱ n ✚ n ÷ 2) {
+  ⧫(v) → v ⟢
+  ⦰ → 0
+}
+
+λcheck(ok: ○): ∅ → ⟡ ok {
+  ◉ → ∅ ⟢
+  ◎ → ☄ Failure("assertion", "day06")
+}
+
+ex ≔ grid(parse("7-8\n6-9,8\n1-4,6\n5-7,6,2\n9-2,4\n3-1\n8-3\n"), 3)
+t1 ≔ check(middle(ex, 3) ≡ 6)
+t2 ≔ check(locate(ex, 3, Pt(11, 20), Pt(10, 22), Pt(12, 20), 7) ≡ "12,22")
+m ≔ parse(⌁↓⎙(∅))
+n ≔ side(⊛(m), 1)
+g ≔ grid(m, n)
+o1 ≔ ⌁↑("Part 1: " ✚ ⍕(middle(g, n)))
+o2 ≔ ⌁↑("Part 2: " ✚ locate(g, n, Pt(47, 30), Pt(29, 59), Pt(56, 35), 2026))
+❧

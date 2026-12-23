@@ -1,0 +1,84 @@
+// Day 03 — axis-aligned and rotated squares. Port of src/bin/day03.rs.
+//   obfusku run src/bin/day03.obk < inputs/day03.txt
+//
+// Benchmark (total: Obfusku 669 ms, Rust release 3 ms). Obfusku phases:
+//   parse grid          6.5 ms
+//   part 1              10.8 ms
+//   part 2  <- slowest  655 ms
+Grid ≔ { h: ⟁ ⟢ w: ⟁ ⟢ cells: Array ▷ ○ ⟢ rows: Array ▷ (Array ▷ ⟁) }
+
+λparse(text: ⌘): Grid → (
+  lines ≔ ⇋(⌿(λ(l) → ⍴(l) > 0, ⟐(⌫, ⫽("\n", text))))
+  chars ≔ ⊡(λ(l) → ⇋(⍂(l)), lines)
+  w ≔ #(chars[0])
+  cells ≔ ⊞(λ(acc, row) → ⍪(acc, ⊡(λ(c) → c ≡ "#", row)), [], chars)
+  rows ≔ ⊡(λ(row) → ⊟(λ(c) → row[c] ≡ "#", ⍳(w)), chars)
+  Grid { h: #(lines) ⟢ w: w ⟢ cells: cells ⟢ rows: rows }
+)
+
+λtree(g: Grid, r: ⟁, c: ⟁): ○ → g.cells[r ✱ g.w ✚ c]
+
+// LIMIT: inference does not resolve the overloaded ✚ in an unannotated lambda; parameters need ": ⟁".
+λsum(n: ⟁, f: ⟁ → ⟁): ⟁ → ⊞(λ(acc: ⟁, i) → acc ✚ f(i), 0, ⍳(n))
+
+λpairs1(g: Grid, r: ⟁, c1: ⟁, c2: ⟁): ⟁ → (
+  d ≔ c2 ☠︎ c1
+  ⟡ (d > 0 ∧ d ≤ g.h ☠︎ 1 ☠︎ r) {
+    ◎ → 0 ⟢
+    ◉ → ⟡ tree(g, r ✚ d, c1) {
+      ◎ → 0 ⟢
+      ◉ → ⟡ tree(g, r ✚ d, c2) {
+        ◎ → 0 ⟢
+        ◉ → 1
+      }
+    }
+  }
+)
+
+λpart1(g: Grid): ⟁ → sum(g.h, λ(r) → (
+  cols ≔ g.rows[r]
+  ⊞(λ(a: ⟁, c1) → a ✚ ⊞(λ(b: ⟁, c2) → b ✚ pairs1(g, r, c1, c2), 0, cols), 0, cols)
+))
+
+// vertices (r1,c1) (r2,c2); the other two come from a 90° rotation
+// BOTTLENECK: part 2, 655 ms (98% of the day). One call per pair of trees; tree-walking overhead.
+// LIMIT: no binary search in the stdlib (missing: partition_point), so every column of row r2 is scanned.
+λquad(g: Grid, r1: ⟁, c1: ⟁, r2: ⟁, c2: ⟁): ⟁ → (
+  dr ≔ r2 ☠︎ r1
+  dc ≔ c2 ☠︎ c1
+  ⟡ (dc > 0 ∧ c2 < c1 ✚ (g.h ☠︎ r2) ∧ r1 ✚ dc < g.h ∧ r2 ✚ dc < g.h ∧ c1 ≥ dr ∧ c2 ≥ dr ∧ c2 ☠︎ dr < g.w) {
+    ◎ → 0 ⟢
+    ◉ → ⟡ tree(g, r1 ✚ dc, c1 ☠︎ dr) {
+      ◎ → 0 ⟢
+      ◉ → ⟡ tree(g, r2 ✚ dc, c2 ☠︎ dr) {
+        ◎ → 0 ⟢
+        ◉ → 1
+      }
+    }
+  }
+)
+
+λfrom(g: Grid, r1: ⟁, c1: ⟁): ⟁ → (
+  top ≔ ⊥(g.h ☠︎ 2, r1 ✚ c1)
+  ⟡ (top < r1) {
+    ◉ → 0 ⟢
+    ◎ → sum(top ☠︎ r1 ✚ 1, λ(i) → (
+      r2 ≔ r1 ✚ i
+      ⊞(λ(a: ⟁, c2) → a ✚ quad(g, r1, c1, r2, c2), 0, g.rows[r2])
+    ))
+  }
+)
+
+λpart2(g: Grid): ⟁ → sum(g.h ☠︎ 1, λ(r1) → ⊞(λ(a: ⟁, c1) → a ✚ from(g, r1, c1), 0, g.rows[r1]))
+
+λcheck(ok: ○): ∅ → ⟡ ok {
+  ◉ → ∅ ⟢
+  ◎ → ☄ Failure("assertion", "day03")
+}
+
+t1 ≔ check(part1(parse("#.#.#\n.....\n#.#.#\n.....\n#.#.#\n")) ≡ 5)
+t2 ≔ check(part2(parse("#.###\n.##.#\n##.##\n.#.#.\n.##.#\n")) ≡ 5)
+g ≔ parse(⌁↓⎙(∅))
+o1 ≔ ⌁↑("Part 1: " ✚ ⍕(part1(g)))
+o2 ≔ ⌁↑("Part 2: " ✚ ⍕(part2(g)))
+❧

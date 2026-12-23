@@ -1,0 +1,58 @@
+// Day 02 — six-colour cycle. Port of src/bin/day02.rs.
+//   obfusku run src/bin/day02.obk < inputs/day02.txt
+//
+// Benchmark (total: Obfusku 6 ms, Rust release 2 ms). Obfusku phases:
+//   parse colours  0.4 ms
+//   part 1         0.3 ms
+//   part 2         0.4 ms
+// LIMIT: no tuples. Missing: anonymous pairs, so each one needs a named type.
+St ≔ (⟁, ⟁)
+
+λcolor(c: ⌘): ⟁ → ⟡ c {
+  "r" → 0 ⟢
+  "o" → 1 ⟢
+  "y" → 2 ⟢
+  "g" → 3 ⟢
+  "b" → 4 ⟢
+  "v" → 5 ⟢
+  _ → ☄ Failure("color", c)
+}
+
+λmove(s: St, t: ⟁): St → ⟡ s {
+  St(cur, total) → St(t, total ✚ (t ✚ 5 ☠︎ cur) ⌗ 6 ✚ 1)
+}
+
+λbump(a: Array ▷ ⟁, i: ⟁): Array ▷ ⟁ → ⊙(a, i, a[i] ✚ 1)
+
+// jump to the farthest remaining colour (step 6..1)
+// LIMIT: no loops. Missing: while/for, so every loop is a recursive function carrying its state.
+λgreedy(counts: Array ▷ ⟁, cur: ⟁, step: ⟁, total: ⟁): ⟁ → ⟡ (step ≡ 0) {
+  ◉ → total ⟢
+  ◎ → (
+    t ≔ (cur ✚ step) ⌗ 6
+    ⟡ (counts[t] > 0) {
+      ◉ → greedy(⊙(counts, t, 0), t, 6, total ✚ step ✚ (counts[t] ☠︎ 1) ✱ 6) ⟢
+      ◎ → greedy(counts, cur, step ☠︎ 1, total)
+    }
+  )
+}
+
+λcodes(text: ⌘): List ▷ ⟁ → ⟐(color, ⌿(λ(c) → ⍴(⌫(c)) > 0, ⍂(text)))
+
+λpart1(text: ⌘): ⟁ → ⟡ ⌽(move, St(0, 0), codes(text)) {
+  St(_, total) → total
+}
+
+λpart2(text: ⌘): ⟁ → greedy(⌽(bump, ⊠(6, 0), codes(text)), 0, 6, 0)
+
+λcheck(ok: ○): ∅ → ⟡ ok {
+  ◉ → ∅ ⟢
+  ◎ → ☄ Failure("assertion", "day02")
+}
+
+t1 ≔ check(part1("obbvb") ≡ 16 ∧ part1("roygbv") ≡ 11 ∧ part1("vbgyor") ≡ 30 ∧ part1("vvvvvv") ≡ 35)
+t2 ≔ check(part2("rybryb") ≡ 32 ∧ part2("vrvbvg") ≡ 33 ∧ part2("groovyyoyo") ≡ 55)
+input ≔ ⌁↓⎙(∅)
+o1 ≔ ⌁↑("Part 1: " ✚ ⍕(part1(input)))
+o2 ≔ ⌁↑("Part 2: " ✚ ⍕(part2(input)))
+❧

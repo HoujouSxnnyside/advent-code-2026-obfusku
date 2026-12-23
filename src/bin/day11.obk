@@ -1,0 +1,115 @@
+// Day 11 — single-register machine (both parts). Port of src/bin/day11.rs.
+//   obfusku run src/bin/day11.obk < inputs/day11.txt
+//
+// Benchmark (total: Obfusku 1.9 s, Rust release 11 ms). Obfusku phases:
+//   part 1              0.9 ms
+//   part 2  <- slowest  2.0 s
+Instr ≔ (Op, Cond)
+Op ≔ { Add(⟁) ⟢ SubFrom(⟁) }
+Cond ≔ { Always ⟢ Lt(⟁) ⟢ Gt(⟁) }
+
+λnum(s: ⌘): ⟁ → ⟡ ↦(⤳("-", "-", s)) {
+  ✓(n) → n ⟢
+  ✗(e) → ☄ Failure("parse", e)
+}
+
+λinstr(chunk: ⌘): Instr → (
+  t ≔ ⇋(⌿(λ(x) → ⍴(x) > 0, ⫽(" ", ⤳("\n", " ", chunk))))
+  op ≔ ⟡ t[1] {
+    "+" → Add(num(t[2])) ⟢
+    "-" → SubFrom(num(t[0])) ⟢
+    _ → ☄ Failure("op", chunk)
+  }
+  cond ≔ ⟡ (#(t) ≡ 3) {
+    ◉ → Always ⟢
+    ◎ → ⟡ t[5] {
+      "<" → Lt(num(t[6])) ⟢
+      ">" → Gt(num(t[6])) ⟢
+      _ → ☄ Failure("cond", chunk)
+    }
+  }
+  Instr(op, cond)
+)
+
+λexec(acc: ⟁, i: Instr): ⟁ → ⟡ i {
+  Instr(op, cond) → (
+    ok ≔ ⟡ cond {
+      Always → ◉ ⟢
+      Lt(y) → acc < y ⟢
+      Gt(y) → acc > y
+    }
+    ⟡ ok {
+      ◎ → acc ⟢
+      ◉ → ⟡ op {
+        Add(x) → acc ✚ x ⟢
+        SubFrom(x) → x ☠︎ acc
+      }
+    }
+  )
+}
+
+λpart1(text: ⌘): ⟁ → (
+  chunks ≔ ⌿(λ(c) → ⍴(⌫(c)) > 0, ⫽("acc = ", text))
+  ⌽(exec, 2026, ⟐(instr, chunks))
+)
+
+// LIMIT: no tuples. Missing: anonymous pairs, so each one needs a named type.
+Iv ≔ (⟁, ⟁)
+
+λpre(op: Op, iv: Iv): Iv → ⟡ iv { Iv(lo, hi) →
+  ⟡ op { Add(x) → Iv(lo ☠︎ x, hi ☠︎ x) ⟢ SubFrom(x) → Iv(x ☠︎ hi, x ☠︎ lo) }
+}
+
+λclip(ivs: Array ▷ Iv, min: ⟁, max: ⟁): Array ▷ Iv →
+  ⊞(λ(acc: Array ▷ Iv, iv: Iv) → ⟡ iv { Iv(lo, hi) →
+      a ≔ ⊤(lo, min)
+      b ≔ ⊥(hi, max)
+      ⟡ a ≤ b { ◉ → ⊕(acc, Iv(a, b)) ⟢ ◎ → acc }
+    }, ⊠(0, Iv(0, 0)), ivs)
+
+λjoin(acc: Array ▷ Iv, iv: Iv): Array ▷ Iv → ⟡ iv { Iv(lo, hi) →
+  n ≔ #(acc)
+  ⟡ n ≡ 0 {
+    ◉ → ⊕(acc, iv) ⟢
+    ◎ → ⟡ acc[n ☠︎ 1] { Iv(plo, phi) →
+          ⟡ lo ≤ phi ✚ 1 { ◉ → ⊙(acc, n ☠︎ 1, Iv(plo, ⊤(phi, hi))) ⟢ ◎ → ⊕(acc, iv) }
+        }
+  }
+}
+
+// BOTTLENECK: part 2, 2.0 s. Up to 123,202 intervals; 886k intervals sorted and folded over 166 merges.
+λmerge(ivs: Array ▷ Iv): Array ▷ Iv → ⊞(join, ⊠(0, Iv(0, 0)), ⍋(ivs))
+
+// preimage of the set of final values, one instruction backwards
+λback(valid: Array ▷ Iv, i: Instr): Array ▷ Iv → ⟡ i { Instr(op, cond) →
+  pres ≔ ⊡(λ(iv) → pre(op, iv), valid)
+  // LIMIT: no i128. Missing: a 128-bit Int. i64 bounds replace i128::MIN/MAX,
+  // enough for this input (an overflow would raise IntegerOverflow).
+  low ≔ −9223372036854775807
+  high ≔ 9223372036854775807
+  merge(⟡ cond {
+    Always → pres ⟢
+    Lt(y) → ⍪(clip(pres, low, y ☠︎ 1), clip(valid, y, high)) ⟢
+    Gt(y) → ⍪(clip(pres, y ✚ 1, high), clip(valid, low, y))
+  })
+}
+
+λpart2(text: ⌘): ⟁ →
+  chunks ≔ ⌿(λ(c) → ⍴(⌫(c)) > 0, ⫽("acc = ", text))
+  program ≔ ⇋(⟐(instr, chunks))
+  n ≔ #(program)
+  valid ≔ ⊞(λ(v: Array ▷ Iv, k: ⟁) → back(v, program[n ☠︎ 1 ☠︎ k]), [Iv(2026, 2026)], ⍳(n))
+  ⊞(λ(a: ⟁, iv: Iv) → ⟡ iv { Iv(lo, hi) → a ✚ hi ☠︎ lo ✚ 1 }, 0, valid)
+
+λcheck(ok: ○): ∅ → ⟡ ok {
+  ◉ → ∅ ⟢
+  ◎ → ☄ Failure("assertion", "day11")
+}
+
+example ≔ "acc = acc + 48 if acc < 460\nacc = 1538 - acc\nacc = 2109 - acc if acc > 1055\nacc = acc + 513\nacc = acc + -8 if acc > 1554\nacc = 3937 - acc\nacc = 4773 - acc if acc > 2385\nacc = acc + 1 if acc > 2380\nacc = 4765 - acc if acc < 2382\nacc = acc + -1 if acc < 2384\nacc = 4769 - acc if acc < 2385\nacc = acc + -359\n"
+t1 ≔ check(part1(example) ≡ 3545)
+t2 ≔ check(part2(example) ≡ 40)
+input ≔ ⌁↓⎙(∅)
+o1 ≔ ⌁↑("Part 1: " ✚ ⍕(part1(input)))
+o2 ≔ ⌁↑("Part 2: " ✚ ⍕(part2(input)))
+❧
